@@ -40,6 +40,11 @@ commands:
               $drivers = PDO::getAvailableDrivers();
               echo PHP_VERSION, " missing=", json_encode($missing), " pdo=", implode(",", $drivers), PHP_EOL;
               exit($missing || array_diff(["mysql", "pgsql", "sqlite"], $drivers) ? 1 : 0);'
+            ./buildroot/bin/php -n -r '
+              $gd = gd_info();
+              $lacking = array_values(array_filter(["PNG Support", "JPEG Support", "FreeType Support", "WebP Support"], fn ($k) => empty($gd[$k])));
+              echo "GD lacks=", json_encode($lacking), PHP_EOL;
+              exit($lacking ? 1 : 0);'
             ./buildroot/bin/php-fpm -n -v
   package:
     parameters:
@@ -56,8 +61,31 @@ commands:
             cd build
             mkdir pkg dist
             for f in << parameters.files >>; do cp "buildroot/$f" pkg/; done
-            ./spc dump-license --for-packages=php --for-extensions="<< parameters.licensed >>" --dump-dir="$PWD/pkg/licenses"
-            test -n "$(ls -A pkg/licenses)"
+            ./spc dump-license --for-packages=php --for-extensions="<< parameters.licensed >>" --dump-dir="$PWD/pkg/licenses" 2>&1 | tee license.log
+            # The builder ships without these six texts, so they come from its source at the same release.
+            base=https://raw.githubusercontent.com/crazywhalecc/static-php-cli/3.0.1/src/globals/licenses
+            for lib in bzip2 gmp icu postgresql sqlite zlib; do
+              mkdir -p "pkg/licenses/extra-$lib"
+              curl --proto '=https' -sSfL "$base/$lib.txt" -o "pkg/licenses/extra-$lib/$lib.txt"
+            done
+            # Its GMP text only names the licences; GMP's own source has them in full.
+            cp source/gmp/COPYING* pkg/licenses/extra-gmp/
+            # Every library that was built must have its licence.
+            plain="s/$(printf '\033')\[[0-9;]*m//g"
+            built=$(sed "$plain" build.log | sed -n 's/.*Built package: \([^ ]*\).*/\1/p' | sort -u)
+            lost=$(sed "$plain" license.log | sed -n 's/.*License file not found for \([^:]*\):.*/\1/p' | sort -u)
+            test -n "$built"
+            missing=""
+            for name in $built; do
+              case "$name" in
+                bzip2|gmp|icu|postgresql|sqlite|zlib) continue ;;
+                php) name=php-src ;;
+              esac
+              if printf '%s\n' "$lost" | grep -qx "$name"; then missing="$missing $name"; fi
+            done
+            echo "built: $(echo $built)"
+            echo "without a licence:${missing:- none}"
+            test -z "$missing"
             version=$(./pkg/php -n -r 'echo PHP_VERSION;')
             name="php-$version-<< parameters.platform >>.tar.gz"
             tar -C pkg -czf "dist/$name" $(ls pkg)
@@ -86,7 +114,8 @@ jobs:
           command: |
             cd build
             SPC_TARGET=native-native-gnu.2.28 ./spc build:php "$EXTS" --build-cli --build-fpm \
-              --build-shared=xdebug --dl-with-php=<< pipeline.parameters.php >> --dl-retry=5
+              --build-shared=xdebug --with-packages=libjpeg,freetype,libwebp \
+              --dl-with-php=<< pipeline.parameters.php >> --dl-retry=5 2>&1 | tee build.log
       - check
       - run:
           name: Xdebug loads
@@ -117,7 +146,8 @@ jobs:
           no_output_timeout: 30m
           command: |
             cd build
-            ./spc build:php "$EXTS" --build-cli --build-fpm --dl-with-php=<< pipeline.parameters.php >> --dl-retry=5
+            ./spc build:php "$EXTS" --build-cli --build-fpm --with-packages=libjpeg,freetype,libwebp \
+              --dl-with-php=<< pipeline.parameters.php >> --dl-retry=5 2>&1 | tee build.log
       - check
       - package:
           platform: macos-arm64
