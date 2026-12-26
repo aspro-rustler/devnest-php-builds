@@ -2,7 +2,7 @@
 
 PHP for Linux and macOS, built with [StaticPHP](https://static-php.dev) for Devnest.
 
-**No builds are published yet.** This repository holds the build instructions.
+Downloads, with their SHA-256, are under [Releases](https://github.com/parthiban-aspro/devnest-php-builds/releases).
 
 | | Linux (x86_64) | macOS (Apple silicon) |
 | --- | --- | --- |
@@ -11,8 +11,8 @@ PHP for Linux and macOS, built with [StaticPHP](https://static-php.dev) for Devn
 | Xdebug | yes | not yet: the built extension does not load |
 | Needs | glibc 2.28 or newer | macOS 12 or newer |
 
-The extensions are listed in [.circleci/config.yml](.circleci/config.yml). A build that lacks one of
-them fails.
+The extensions are listed in [.circleci/config.yml](.circleci/config.yml). A build fails if it lacks one of
+them, if GD lacks PNG, JPEG, FreeType or WebP, or if a library it built has no licence text.
 
 ## Building
 
